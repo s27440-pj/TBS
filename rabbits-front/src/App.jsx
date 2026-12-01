@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 
-// do zmiany je
+// do zmiany jeli będziemy chcieli otwierać z Kali Linuxa na Virtual Boxie
 const API_URL = 'http://localhost:8080/api';
 
 export default function App() {
@@ -187,8 +187,7 @@ export default function App() {
                 <td>{id}</td>
                 <td>{r.NAME || r.name}</td>
                 <td>{r.BREED || r.breed}</td>
-                {/* PODATNOŚĆ XSS #1: renderowanie surowego HTML w uwagach zdrowotnych */}
-                <td dangerouslySetInnerHTML={{ __html: notes }} />
+                <td>{notes}</td>
                 {role === 'ADMIN' && (
                   <td>
                     <button onClick={() => setEditingRabbit(r)}>Edytuj</button>{' '}
@@ -279,8 +278,7 @@ export default function App() {
         {suggestions.map((s) => (
           <li key={s.ID || s.id}>
             <b>[{s.RABBIT_NAME || s.rabbit_name}]</b> (autor: {s.AUTHOR_NAME || s.author_name}):{' '}
-            {/* PODATNOŚĆ XSS #2: renderowanie surowego HTML w treści sugestii */}
-            <span dangerouslySetInnerHTML={{ __html: s.CONTENT || s.content }} />
+            <span>{s.CONTENT || s.content}</span>
           </li>
         ))}
       </ul>

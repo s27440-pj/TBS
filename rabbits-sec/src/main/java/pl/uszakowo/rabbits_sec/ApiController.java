@@ -1,6 +1,8 @@
 package pl.uszakowo.rabbits_sec;
 
 
+import org.jsoup.Jsoup;
+import org.jsoup.safety.Safelist;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -48,21 +50,35 @@ public class ApiController {
 
     // PODATNOŚĆ: Brak sprawdzenia roli na backendzie (pracownik i wolontariusz też mogą dodać)
     // PODATNOŚĆ: Brak walidacji danych wejściowych (puste pola, za długie teksty)
+    // PODATNOŚĆ: XSS
     @PostMapping("/rabbits")
     public ResponseEntity<?> addRabbit(@RequestBody Map<String, String> body) {
+        String rawName = body.get("name") != null ? body.get("name") : "";
+        String cleanName = Jsoup.clean(rawName, Safelist.none());
+        String rawBreed = body.get("breed") != null ? body.get("breed") : "";
+        String cleanBreed = Jsoup.clean(rawBreed, Safelist.none());
+        String rawNotes = body.get("health_notes") != null ? body.get("health_notes") : "";
+        String cleanNotes = Jsoup.clean(rawNotes, Safelist.none());
         jdbc.update(
                 "INSERT INTO rabbits (name, breed, health_notes) VALUES (?, ?, ?)",
-                body.get("name"), body.get("breed"), body.get("health_notes")
+                cleanName, cleanBreed, cleanNotes
         );
         return ResponseEntity.ok(Map.of("status", "Dodano królika"));
     }
 
     // PODATNOŚĆ: Brak sprawdzenia roli ADMIN przy edycji
+    // PODATNOŚĆ: XSS
     @PutMapping("/rabbits/{id}")
     public ResponseEntity<?> updateRabbit(@PathVariable int id, @RequestBody Map<String, String> body) {
+        String rawName = body.get("name") != null ? body.get("name") : "";
+        String cleanName = Jsoup.clean(rawName, Safelist.none());
+        String rawBreed = body.get("breed") != null ? body.get("breed") : "";
+        String cleanBreed = Jsoup.clean(rawBreed, Safelist.none());
+        String rawNotes = body.get("health_notes") != null ? body.get("health_notes") : "";
+        String cleanNotes = Jsoup.clean(rawNotes, Safelist.none());
         jdbc.update(
                 "UPDATE rabbits SET name = ?, breed = ?, health_notes = ? WHERE id = ?",
-                body.get("name"), body.get("breed"), body.get("health_notes"), id
+                cleanName, cleanBreed, cleanNotes, id
         );
         return ResponseEntity.ok(Map.of("status", "Zaktualizowano królika"));
     }
@@ -89,12 +105,13 @@ public class ApiController {
 
     // PODATNOŚĆ 1 (IDOR): authorId jest brany z JSON-a od klienta (pracownik1 może wpisać authorId=3 czyli pracownik2)
     // PODATNOŚĆ 2 (Kontrola dostępu): brak weryfikacji czy dzwoni EMPLOYEE (wolontariusz też może wysłać)
-    // PODATNOŚĆ 3 (Stored XSS): content zapisywany bez sanityzacji (np. <img src=x onerror=alert(1)>)
     @PostMapping("/suggestions")
     public ResponseEntity<?> addSuggestion(@RequestBody Map<String, Object> body) {
+        String rawContent = body.get("content") != null ? body.get("content").toString() : "";
+        String cleanContent = Jsoup.clean(rawContent, Safelist.none());
         jdbc.update(
                 "INSERT INTO suggestions (rabbit_id, author_id, content) VALUES (?, ?, ?)",
-                body.get("rabbitId"), body.get("authorId"), body.get("content")
+                body.get("rabbitId"), body.get("authorId"), cleanContent
         );
         return ResponseEntity.ok(Map.of("status", "Dodano sugestię"));
     }

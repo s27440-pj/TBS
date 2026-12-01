@@ -18,5 +18,5 @@ If you are developing a production application, we recommend using TypeScript wi
 # Starting project
 
 ```bash
-npm tun dev -- --host
+npm run dev -- --host
 ```
