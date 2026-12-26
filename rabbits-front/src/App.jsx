@@ -34,6 +34,7 @@ export default function App() {
     const res = await fetch(`${API_URL}/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
       body: JSON.stringify({ username, password }),
     });
     if (res.ok) {
@@ -45,7 +46,9 @@ export default function App() {
   };
 
   const fetchRabbits = async (query) => {
-    const res = await fetch(`${API_URL}/rabbits?search=${encodeURIComponent(query)}`);
+    const res = await fetch(`${API_URL}/rabbits?search=${encodeURIComponent(query)}`, {
+      credentials: 'include'
+    });
     if (res.ok) {
       const data = await res.json();
       setRabbits(data);
@@ -56,7 +59,9 @@ export default function App() {
   };
 
   const fetchSuggestions = async () => {
-    const res = await fetch(`${API_URL}/suggestions`);
+    const res = await fetch(`${API_URL}/suggestions`, {
+      credentials: 'include'
+    });
     if (res.ok) {
       setSuggestions(await res.json());
     }
@@ -68,6 +73,7 @@ export default function App() {
     await fetch(`${API_URL}/rabbits`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
       body: JSON.stringify(newRabbit),
     });
     setNewRabbit({ name: '', breed: '', health_notes: '' });
@@ -80,6 +86,7 @@ export default function App() {
     await fetch(`${API_URL}/rabbits/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
       body: JSON.stringify({
         name: editingRabbit.NAME || editingRabbit.name,
         breed: editingRabbit.BREED || editingRabbit.breed,
@@ -91,7 +98,7 @@ export default function App() {
   };
 
   const handleDeleteRabbit = async (id) => {
-    await fetch(`${API_URL}/rabbits/${id}`, { method: 'DELETE' });
+    await fetch(`${API_URL}/rabbits/${id}`, { method: 'DELETE', credentials: 'include' });
     fetchRabbits(search);
   };
 
@@ -101,6 +108,7 @@ export default function App() {
     await fetch(`${API_URL}/suggestions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
       body: JSON.stringify({
         rabbitId: Number(selectedRabbitId),
         authorId: user.ID || user.id,

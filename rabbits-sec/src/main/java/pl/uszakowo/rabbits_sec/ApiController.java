@@ -1,8 +1,10 @@
 package pl.uszakowo.rabbits_sec;
 
 
+import jakarta.servlet.http.HttpSession;
 import org.jsoup.Jsoup;
 import org.jsoup.safety.Safelist;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -13,8 +15,8 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api")
-// Podatność konfiguracyjna: otwarty CORS dla każdej domeny
-@CrossOrigin(origins = "*")
+
+@CrossOrigin(origins = "http://localhost:5173", allowCredentials = "true")
 public class ApiController {
 
     private final JdbcTemplate jdbc;
@@ -25,11 +27,11 @@ public class ApiController {
 
     // ================= 1. LOGOWANIE =================
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody Map<String, String> body) {
+    public ResponseEntity<?> login(@RequestBody Map<String, String> body, HttpSession session) {
         String username = body.get("username");
         String password = body.get("password");
 
-        List users = jdbc.queryForList(
+        List<Map<String, @Nullable Object>> users = jdbc.queryForList(
                 "SELECT id, username, role FROM users WHERE username = ? AND password = ?",
                 username, password
         );
@@ -37,22 +39,49 @@ public class ApiController {
         if (users.isEmpty()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Błędny login lub hasło"));
         }
+
+        Map<String, Object> user = users.get(0);
+        // Zapisujemy tożsamość i rolę w sesji po stronie serwera
+        session.setAttribute("userId", user.get("ID") != null ? user.get("ID") : user.get("id"));
+        session.setAttribute("role", user.get("ROLE") != null ? user.get("ROLE") : user.get("role"));
+
         return ResponseEntity.ok(users.get(0));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<?> logout(HttpSession session) {
+        session.invalidate();
+        return ResponseEntity.ok(Map.of("status", "Wylogowano"));
     }
 
     // ================= 2. KRÓLIKI (SQLi + Broken Access Control) =================
 
     @GetMapping("/rabbits")
-    public List getRabbits(@RequestParam(defaultValue = "") String search) {
+    public ResponseEntity<?> getRabbits(@RequestParam(defaultValue = "") String search, HttpSession session) {
+        if (session.getAttribute("userId") == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Musisz być zalogowany"));
+        }
         String sql = "SELECT * FROM rabbits WHERE name LIKE ?";
-        return jdbc.queryForList(sql, "%" + search + "%");
+        return ResponseEntity.ok(jdbc.queryForList(sql, "%" + search + "%"));
     }
 
-    // PODATNOŚĆ: Brak sprawdzenia roli na backendzie (pracownik i wolontariusz też mogą dodać)
     // PODATNOŚĆ: Brak walidacji danych wejściowych (puste pola, za długie teksty)
-    // PODATNOŚĆ: XSS
     @PostMapping("/rabbits")
-    public ResponseEntity<?> addRabbit(@RequestBody Map<String, String> body) {
+    public ResponseEntity<?> addRabbit(@RequestBody Map<String, String> body, HttpSession session) {
+        String role = (String) session.getAttribute("role");
+
+        if (role == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Musisz być zalogowany"));
+        }
+
+        if (!"ADMIN".equals(role)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Brak uprawnień (wymagana rola ADMIN)"));
+        }
+
+
         String rawName = body.get("name") != null ? body.get("name") : "";
         String cleanName = Jsoup.clean(rawName, Safelist.none());
         String rawBreed = body.get("breed") != null ? body.get("breed") : "";
@@ -66,10 +95,20 @@ public class ApiController {
         return ResponseEntity.ok(Map.of("status", "Dodano królika"));
     }
 
-    // PODATNOŚĆ: Brak sprawdzenia roli ADMIN przy edycji
-    // PODATNOŚĆ: XSS
     @PutMapping("/rabbits/{id}")
-    public ResponseEntity<?> updateRabbit(@PathVariable int id, @RequestBody Map<String, String> body) {
+    public ResponseEntity<?> updateRabbit(@PathVariable int id, @RequestBody Map<String, String> body, HttpSession session) {
+        String role = (String) session.getAttribute("role");
+
+        if (role == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Musisz być zalogowany"));
+        }
+
+        if (!"ADMIN".equals(role)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Brak uprawnień (wymagana rola ADMIN)"));
+        }
+
         String rawName = body.get("name") != null ? body.get("name") : "";
         String cleanName = Jsoup.clean(rawName, Safelist.none());
         String rawBreed = body.get("breed") != null ? body.get("breed") : "";
@@ -83,9 +122,20 @@ public class ApiController {
         return ResponseEntity.ok(Map.of("status", "Zaktualizowano królika"));
     }
 
-    // PODATNOŚĆ: Brak sprawdzenia roli ADMIN przy usuwaniu
     @DeleteMapping("/rabbits/{id}")
-    public ResponseEntity<?> deleteRabbit(@PathVariable int id) {
+    public ResponseEntity<?> deleteRabbit(@PathVariable int id, HttpSession session) {
+        String role = (String) session.getAttribute("role");
+
+        if (role == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Musisz być zalogowany"));
+        }
+
+        if (!"ADMIN".equals(role)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Brak uprawnień (wymagana rola ADMIN)"));
+        }
+
         jdbc.update("DELETE FROM rabbits WHERE id = ?", id);
         return ResponseEntity.ok(Map.of("status", "Usunięto królika"));
     }
@@ -93,25 +143,41 @@ public class ApiController {
     // ================= 3. SUGESTIE (IDOR + Brak kontroli roli + Stored XSS) =================
 
     @GetMapping("/suggestions")
-    public List getSuggestions() {
+    public ResponseEntity<?> getSuggestions(HttpSession session) {
+        if (session.getAttribute("userId") == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Musisz być zalogowany"));
+        } else if ("VOLUNTEER".equals(session.getAttribute("role"))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Nie masz uprawnień do przeglądania sugestii"));
+        }
+
         String sql = """
                 SELECT s.id, s.rabbit_id, r.name AS rabbit_name, s.author_id, u.username AS author_name, s.content
                 FROM suggestions s
                 JOIN rabbits r ON s.rabbit_id = r.id
                 JOIN users u ON s.author_id = u.id
                 """;
-        return jdbc.queryForList(sql);
+        return ResponseEntity.ok(jdbc.queryForList(sql));
     }
 
-    // PODATNOŚĆ 1 (IDOR): authorId jest brany z JSON-a od klienta (pracownik1 może wpisać authorId=3 czyli pracownik2)
-    // PODATNOŚĆ 2 (Kontrola dostępu): brak weryfikacji czy dzwoni EMPLOYEE (wolontariusz też może wysłać)
     @PostMapping("/suggestions")
-    public ResponseEntity<?> addSuggestion(@RequestBody Map<String, Object> body) {
+    public ResponseEntity<?> addSuggestion(@RequestBody Map<String, Object> body, HttpSession session) {
+        if (session.getAttribute("userId") == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Musisz być zalogowany"));
+        } else if ("VOLUNTEER".equals(session.getAttribute("role"))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Nie masz uprawnień do wysyłania sugestii"));
+        }
+
+        Object authorId = session.getAttribute("userId");
+
         String rawContent = body.get("content") != null ? body.get("content").toString() : "";
         String cleanContent = Jsoup.clean(rawContent, Safelist.none());
         jdbc.update(
                 "INSERT INTO suggestions (rabbit_id, author_id, content) VALUES (?, ?, ?)",
-                body.get("rabbitId"), body.get("authorId"), cleanContent
+                body.get("rabbitId"), authorId, cleanContent
         );
         return ResponseEntity.ok(Map.of("status", "Dodano sugestię"));
     }
