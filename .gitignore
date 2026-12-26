@@ -83,3 +83,9 @@ lerna-debug.log*
 .env.test.local
 .env.production.local
 *.local
+
+### pliki docs i pdf
+*.docx
+*.pdf
+*.png
+*.tmp
